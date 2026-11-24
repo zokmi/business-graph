@@ -1,10 +1,45 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-function recover() {
+async function verifyProject(endpoint, projectPath) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      Accept: 'application/json, text/event-stream',
+      Authorization: `Bearer ${process.env.BUSINESS_GRAPH_MCP_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'business_lint', arguments: { project_path: projectPath } },
+    }),
+  }).catch(() => null);
+  const payload = response?.ok ? await response.json().catch(() => null) : null;
+  const result = payload?.result;
+  if (Array.isArray(result?.content) && !result.isError) return;
+
+  const message = result?.content?.[0]?.text;
+  if (message === 'project_path 必須指向允許的專案目錄或檔案。'
+      || message === 'project_path 必須指向已登記的知識庫或允許的本機 Git 專案。') {
+    throw new Error(`服務可連線，但拒絕專案「${projectPath}」。請確認路徑存在，並在實際啟動服務的設定中加入對應的 --local-project-root 或專案繫結。修改後需重啟服務。`);
+  }
+  if (message === '此 Git 專案沒有 .bgraph，請先向使用者確認是否新增知識庫。') {
+    throw new Error(`服務已辨識專案「${projectPath}」，但尚未建立 .bgraph。`);
+  }
+  if (message === '遠端工具不接受未宣告的參數。') {
+    throw new Error('目前服務的 business_lint 不支援 project_path，請確認後端版本及工作區路由設定。');
+  }
+  throw new Error(`服務已通過健康與工具清單驗證，但無法稽核專案「${projectPath}」。`);
+}
+
+async function recover() {
+  if (process.argv.length > 3) throw new Error('用法：node doctor.mjs [專案路徑]');
+  const projectPath = resolve(process.argv[2] ?? process.cwd());
   const configPath = join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json');
   const config = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
   const server = config.mcpServers?.['business-graph'];
@@ -50,11 +85,12 @@ function recover() {
     if (diagnostic && messages[diagnostic]) throw new Error(messages[diagnostic]);
     throw new Error('MCP 啟動或工具驗證失敗。請在本機檢查狀態目錄的 server.log。');
   }
-  console.log('business-graph MCP 已通過健康與工具驗證。');
+  await verifyProject(endpoint, projectPath);
+  console.log(`business-graph MCP 已通過健康驗證，並可存取專案「${projectPath}」。`);
 }
 
 try {
-  recover();
+  await recover();
 } catch (error) {
   const message = error instanceof SyntaxError || error instanceof TypeError
     ? '無法解析 Claude Code 的 business-graph 設定。'
