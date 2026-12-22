@@ -13,6 +13,8 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/business-graph-doctor/doctor.mjs"
 
 若目前目錄不是目標專案，請在命令末尾傳入該專案的絕對路徑，含空白時加上引號。
 
+自 0.4.0 起，後端由 Node.js 24.14 以上版本執行。升級後若啟動失敗，請確認 `headersHelper` 與服務設定中的後端執行檔指向 Node.js，後接 CLI 絕對路徑及 `serve`。保留原連接埠、工作區和憑證檔設定。請先停止舊服務，再啟動新版，避免兩種鎖定方式同時寫入同一份知識庫。
+
 doctor 讀取 Claude Code 使用者層級 HTTP 設定，使用原啟動參數及權杖啟動已停止的 Windows 本機服務。已識別的程序若未監聽或持續回傳 HTTP 502／503，核對程序身分、啟動設定、權杖及連接埠後自動重啟一次。服務就緒後，doctor 會以 `business_lint` 驗證目標專案的存取權。
 
 1. 恢復後，重試原本的唯讀呼叫一次。若客戶端仍斷線，請使用者在 Claude Code 執行 `/mcp` 重新連線。

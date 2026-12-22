@@ -12,3 +12,5 @@ dist/
 .bgraph/index.db-wal
 .bgraph/index.db-shm
 .bgraph/workspace.lock
+node_modules/
+.bgraph/index.db-journal

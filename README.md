@@ -1,6 +1,6 @@
 # business-graph-mcp
 
-`business-graph-mcp` 是獨立發行的 Python 套件，提供本機 stdio 與遠端 Streamable HTTP MCP，供 LLM agent 查詢、連結並累積業務規則、實體、決策與術語。知識以 Markdown 存在 `.bgraph/nodes/`，可隨專案版控；使用本套件不需要安裝其他 MCP server。
+`business-graph-mcp` 是以 Node.js 實作的 CLI 與 MCP 套件，提供本機 stdio 與遠端 Streamable HTTP MCP，供 LLM agent 查詢、連結並累積業務規則、實體、決策與術語。知識以 Markdown 存在 `.bgraph/nodes/`，可隨專案版控；使用本套件不需要安裝其他 MCP server。
 
 專案的業務知識常散落在對話、人的記憶與程式碼註解中。`business-graph-mcp` 讓 agent 在處理業務問題前先查；查無或內容不足時，把本次釐清的答案寫回。節點之間有明確關係，因此查詢也能回答「這條規則依賴什麼」與「改動它會波及誰」。
 
@@ -10,19 +10,36 @@ Server 本身不呼叫 LLM，也不替內容背書。它負責儲存、檢索、
 
 ## 快速開始
 
-需要 [uv](https://docs.astral.sh/uv/)（提供 `uvx`）與 Claude Code。只要執行一條指令：
+從 0.4.0 起，CLI 與 MCP 服務均使用 Node.js。舊版程式碼與測試可由 [0.3.0 標籤](https://github.com/zokmi/business-graph/tree/business-graph-mcp-v0.3.0) 查閱。
+
+使用 Node.js 24.14 以上版本與 npm。在專案根目錄執行下列指令即可直接使用 CLI。CLI 的成功輸出為 JSON，失敗時寫入 stderr 並以非零狀態結束。
 
 ```powershell
-claude mcp add business-graph --scope user -- uvx --from git+https://github.com/zokmi/business-graph.git business-graph-mcp
+npm ci --ignore-scripts
+node src/cli.mjs --help
+node src/cli.mjs explore sales/refunds
+node src/cli.mjs lint
 ```
 
-Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機。首次連線需要下載與建置，可能較久；重開 Claude Code 後以 `/mcp` 確認連線。若要固定安裝於本機或處理啟動逾時，見 [SETUP.md](SETUP.md)。
+也可從 [GitHub Release](https://github.com/zokmi/business-graph/releases/tag/business-graph-mcp-v0.4.0) 下載套件，執行 `npm install -g --ignore-scripts ./business-graph-mcp-0.4.0.tgz`。安裝後可用 `bgraph` 或 `business-graph-mcp` 啟動。下列範例建立新頁，請只在測試專案執行。
 
+```powershell
+bgraph init
+bgraph write --title "Refund Limit" --module sales/refunds --type rule --status inferred --aliases 退款上限 --content "Refunds require approval."
+bgraph explore 退款
+bgraph lint
+```
+
+更新請提供原標題、完整內容及 `--base-hash`。多行內容可用 `--content-file 檔案` 或 `--content-file -` 從 stdin 讀取。`--code` 和 `--aliases` 可重複。使用 `--project-path` 指定目標專案。
+
+無參數或 `bgraph stdio` 會啟動 MCP。Claude Code 可用 `claude mcp add business-graph --scope user -- bgraph stdio`。HTTP 請參閱 [SETUP.md](SETUP.md)。
+
+從 0.3.0 升級時，請先備份知識庫並停止所有舊服務與寫入程序。新版本沿用 Markdown 與 SQLite schema 1，鎖定機制已改變，請勿同時執行新舊版本。
 第一次 `business_write` 會在目前專案建立 `.bgraph/nodes/`；之後可用 `business_explore` 查詢，用 `business_lint` 檢查知識圖。每個工具都能傳入 `project_path` 指定專案位置。
 
 上述為本機模式。多人共用時，遠端服務固定綁定一份知識庫，工具不接受 `project_path`；使用個別 Bearer 憑證、read/write 權限與 HTTPS。[遠端部署、備份還原及客戶端設定](SETUP.md#9-遠端共用知識庫)含 Docker Compose／Caddy 範例。第一版限制單一實例與本機持久化磁碟，不提供 OAuth 互動登入、Obsidian 同步或 Git 自動提交。
 
-部署範例已做靜態檢查；目前 Windows 主機沒有 Docker，映像建置、Linux 鎖競爭、HTTPS 與容器重建／新卷還原尚未實測，部署前須依 SETUP 執行驗收。Codespaces 與其他免費選項見[主機評估](docs/hosting-options.md)。
+部署範例已做靜態檢查，映像建置、Linux 鎖競爭、HTTPS 與容器重建／新卷還原尚未實測，部署前須依 SETUP 執行驗收。Codespaces 與其他免費選項見[主機評估](docs/hosting-options.md)。
 
 ## 三個工具
 
@@ -36,7 +53,7 @@ Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機�
 
 遠端成功回應若含 `audit_warning`，代表業務操作已完成，但操作紀錄未能確認保存；保留新雜湊並聯絡管理者，不要直接重送。`/healthz` 只表示程序存活，不保證磁碟、索引或 audit 可寫。
 
-三個工具共用 server 指示詞：業務問題先查，查無或不足而本次已弄清楚時寫回，發現既有節點過時時主動更正。詳見 `src/business_graph_mcp/server.py` 的 `INSTRUCTIONS`。
+三個工具共用 server 指示詞：業務問題先查，查無或不足而本次已弄清楚時寫回，發現既有節點過時時主動更正。詳見 [`src/instructions.md`](src/instructions.md)。
 
 ## `.bgraph/` 結構
 
@@ -52,8 +69,7 @@ Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機�
    │  ├─ shared/customers/Customer Tier.md
    │  └─ Legacy Rule.md  # 舊版平鋪節點
    ├─ bgraph.toml      # 選用設定檔
-   ├─ index.db         # 衍生的 SQLite FTS5 索引，不進 git
-   └─ workspace.lock   # 跨行程鎖檔，不進 git
+   └─ index.db         # 衍生的 SQLite FTS5 索引，不進 git
 ```
 
 ### 依功能模組管理節點
@@ -71,12 +87,12 @@ Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機�
 .bgraph/index.db
 .bgraph/index.db-wal
 .bgraph/index.db-shm
-.bgraph/workspace.lock
+.bgraph/index.db-journal
 ```
 
-`nodes/` 必須進版控。索引只是衍生物，schema 版本改變時會重建。每次工具呼叫前會依內容雜湊做 lazy sync，手動修改 Markdown 後不需啟動 watcher。
+`nodes/` 必須進版控。索引只是衍生物，遇到不相容 schema 時會停止，請先備份並移開舊索引。每次工具呼叫前會依內容雜湊做 lazy sync，手動修改 Markdown 後不需啟動 watcher。
 
-同一個知識庫的工具呼叫會持有 `workspace.lock`，最多等待 10 秒；若其他 server 行程持鎖過久，可稍後重試。索引同步以整批交易提交，失敗後下次呼叫會重新比對 Markdown 並重試。暫時性的 SQLite 鎖定或 I/O 錯誤會保留索引原檔。
+同一個知識庫的工具呼叫會透過 SQLite `BEGIN IMMEDIATE` 持有寫鎖，最多等待 10 秒；若其他 server 行程持鎖過久，可稍後重試。索引同步以整批交易提交，失敗後下次呼叫會重新比對 Markdown 並重試。暫時性的 SQLite 鎖定或 I/O 錯誤會保留索引原檔。
 
 ## 節點格式
 
@@ -185,12 +201,13 @@ explore_depth = 2
 ```powershell
 git clone https://github.com/zokmi/business-graph.git
 cd business-graph
-uv sync
-uv run pytest -q
-uv run ruff check .
-uv run mypy
-uv build
+npm ci --ignore-scripts
+npm test
+npm audit --omit=dev
+npm pack
 ```
+
+若 Windows 的 npm 腳本找不到 `node`，可在 PowerShell 執行 `node --test tests/*.mjs`。
 
 ## Claude Code 的 MCP doctor
 

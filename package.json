@@ -1,0 +1,32 @@
+{
+  "name": "business-graph-mcp",
+  "version": "0.4.0",
+  "type": "module",
+  "description": "業務知識圖 CLI、stdio 與 Streamable HTTP MCP 服務",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "bin": {
+    "bgraph": "src/cli.mjs",
+    "business-graph-mcp": "src/cli.mjs"
+  },
+  "files": [
+    "src/*.mjs",
+    "src/*.sql",
+    "scripts/run-local-mcp-service.mjs",
+    "scripts/start-local-mcp.mjs",
+    "plugins/business-graph/scripts",
+    "deploy/BusinessGraphMcp.xml",
+    "src/instructions.md",
+    "SETUP.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.1"
+  }
+}

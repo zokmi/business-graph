@@ -21,6 +21,8 @@ services:
       - https://${BGRAPH_DOMAIN:?請設定有效的公開 DNS 名稱}
       - --host
       - 0.0.0.0
+      - --trusted-proxy
+      - ${BGRAPH_PROXY_IP:-172.30.177.2}
       - --port
       - "8000"
       - --init
@@ -39,9 +41,15 @@ services:
     healthcheck:
       test:
         - CMD
-        - python
-        - -c
-        - "import os, urllib.request; r = urllib.request.Request('http://127.0.0.1:8000/healthz', headers={'Host': os.environ['BGRAPH_DOMAIN']}); urllib.request.urlopen(r, timeout=3).read()"
+        - node
+        - -e
+        - |
+          require('node:http').get('http://127.0.0.1:8000/healthz', {
+            headers: { Host: process.env.BGRAPH_DOMAIN }, signal: AbortSignal.timeout(3000)
+          }, res => {
+            res.resume();
+            if (res.statusCode !== 200) process.exitCode = 1;
+          }).on('error', () => { process.exitCode = 1; });
       interval: 30s
       timeout: 5s
       retries: 3
@@ -52,6 +60,9 @@ services:
       - ALL
   proxy:
     image: caddy:2
+    networks:
+      default:
+        ipv4_address: ${BGRAPH_PROXY_IP:-172.30.177.2}
     restart: unless-stopped
     environment:
       BGRAPH_DOMAIN: ${BGRAPH_DOMAIN:?請設定有效的公開 DNS 名稱}
@@ -65,6 +76,11 @@ services:
     depends_on:
       app:
         condition: service_healthy
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${BGRAPH_SUBNET:-172.30.177.0/24}
 volumes:
   graph_data:
     name: ${BGRAPH_DATA_VOLUME:-business_graph_data}
