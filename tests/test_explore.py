@@ -129,6 +129,39 @@ def conn(tmp_path):
     connection.close()
 
 
+def test_模組查詢只列完整目錄且不改一般排名(conn):
+    cfg = GraphConfig()
+    before = run_explore(conn, "discounts", cfg)
+    conn.execute(
+        "UPDATE nodes SET path='nodes/admin/price/' || slug || '.md' WHERE slug != 'Shipping Rules'"
+    )
+    conn.execute("UPDATE nodes SET path='nodes/admin/prices/Shipping Rules.md' WHERE slug='Shipping Rules'")
+    result = run_explore(conn, " admin/price ", cfg)
+    assert [h.page.slug for h in result.hits] == [
+        "Campaign Periods", "Discount Calculation", "Unrelated Topic",
+    ]
+    assert all(h.page.module == "admin/price" for h in result.hits)
+    assert before.hits[0].page.module is None
+    after = run_explore(conn, "discounts", cfg)
+    assert after.hits[0].page.module == "admin/price"
+    assert before.top_score == after.top_score
+    assert run_explore(conn, "discounts/shipping", cfg).hits
+
+
+def test_模組超過全文上限仍列出其餘標題(conn):
+    for index in range(10):
+        slug = f"Rule {index}"
+        upsert_node(
+            conn, slug=slug, title=slug, node_type="rule", aliases=(), body="",
+            path=f"nodes/portal/billing/{slug}.md", content_hash=slug,
+            status="confirmed", updated_at="2026-08-14", parse_error=None,
+            edges=(), code=(), indexed_at=現在,
+        )
+    result = run_explore(conn, "portal/billing", GraphConfig())
+    assert len(result.hits) == 8
+    assert result.remaining_titles == ("Rule 8", "Rule 9")
+
+
 def test_英文關鍵字命中對應頁(conn):
     result = run_explore(conn, "discounts", GraphConfig())
 

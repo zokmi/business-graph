@@ -232,7 +232,7 @@ def create_remote_app(settings: RemoteSettings) -> Starlette:
 
     @mcp.tool()
     async def business_explore(query: str, project_path: str | None = None) -> CallToolResult:
-        """查詢業務知識；project_path 是已登記專案的絕對目錄或檔案路徑。"""
+        """可用關鍵字或完整模組路徑查詢。project_path 是已登記專案的絕對路徑。"""
         return await operations.call(
             "business_explore", lambda: service_for(project_path).explore(query)
         )
@@ -246,12 +246,14 @@ def create_remote_app(settings: RemoteSettings) -> Starlette:
         aliases: list[str] | None = None,
         code: list[str] | None = None,
         base_hash: str | None = None,
+        module: str | None = None,
         project_path: str | None = None,
     ) -> CallToolResult:
         """寫入業務知識；type 為 rule/entity/decision/term，status 為 confirmed/inferred。
 
         內文使用 markdown，不含 front matter。更新既有頁必須提供 explore 的 base_hash，
-        新頁省略；aliases 是別名，code 是程式碼符號名稱。須具寫入權限。
+        新頁省略 base_hash，指定 module 為入口/功能（如 sales/refunds），更新沿用原目錄。
+        aliases 是別名，code 是程式碼符號名稱。須具寫入權限。
         project_path 是已登記專案的絕對目錄或檔案路徑。
         """
         return await operations.call(
@@ -259,6 +261,7 @@ def create_remote_app(settings: RemoteSettings) -> Starlette:
             lambda: service_for(project_path).write(
                 title=title, node_type=type, content=content, status=status,
                 aliases=tuple(aliases or ()), code=tuple(code or ()), base_hash=base_hash,
+                module=module,
             ),
             slug=slugify(title), base_hash=base_hash,
         )

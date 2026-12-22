@@ -33,6 +33,7 @@ class GraphService:
         aliases: tuple[str, ...] = (),
         code: tuple[str, ...] = (),
         base_hash: str | None = None,
+        module: str | None = None,
     ) -> dict[str, object]:
         """建立或以 base_hash 保護更新綁定知識庫的一頁內容。"""
         with open_workspace_session(self.workspace) as session:
@@ -45,6 +46,7 @@ class GraphService:
                 aliases=aliases,
                 code=code,
                 base_hash=base_hash,
+                module=module,
             )
 
     def lint(self) -> dict[str, str]:

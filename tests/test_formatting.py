@@ -36,6 +36,14 @@ def 基本結果() -> ExploreResult:
     )
 
 
+def test_模組命中提供寫回路徑與其餘標題(基本結果):
+    page = replace(_page("Rule"), path="nodes/admin/price/Rule.md")
+    result = replace(基本結果, hits=(Hit(page, 2.0),), remaining_titles=("Other Rule",))
+    text = format_explore(result, 空提醒, 空同步, {})
+    assert '"module": "admin/price"' in text
+    assert "Other Rule" in text
+
+
 def test_關係路徑區塊列出邊型別與深度縮排(基本結果):
     result = replace(基本結果, paths={
         "Discount Calculation": (

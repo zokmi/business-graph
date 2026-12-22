@@ -17,6 +17,7 @@ from business_graph_mcp.db.queries import (
     NodeRow,
     code_anchors_for,
     impact_edges,
+    module_nodes,
     neighbors,
     resolved_edges,
     search_nodes,
@@ -132,6 +133,7 @@ class ExploreResult:
         paths: 每個命中節點的關係路徑，鍵為命中節點的 slug。
         blast: 影響半徑——改動命中節點會波及哪些節點。
         anchors: 命中與完整鄰居節點宣告的程式碼符號名，鍵為節點的 slug。
+        remaining_titles: 模組內超過全文上限的其餘節點標題。
     """
 
     hits: tuple[Hit, ...]
@@ -141,6 +143,7 @@ class ExploreResult:
     paths: dict[str, tuple[PathStep, ...]]
     blast: tuple[BlastEntry, ...]
     anchors: dict[str, tuple[str, ...]]
+    remaining_titles: tuple[str, ...] = ()
 
 
 def estimate_tokens(text: str) -> int:
@@ -206,8 +209,12 @@ def run_explore(conn: sqlite3.Connection, query: str, cfg: GraphConfig) -> Explo
         query: 使用者或 agent 提供的查詢字串。
         cfg: 知識庫設定。
     """
-    match_query = build_match_query(query)
-    scored = search_nodes(conn, match_query, MAX_HITS)
+    pages = module_nodes(conn, query.strip())
+    if pages:
+        # 精確目錄查詢不走全文排名，視為達到信心門檻。
+        scored = [(page, cfg.low_confidence_score) for page in pages[:MAX_HITS]]
+    else:
+        scored = search_nodes(conn, build_match_query(query), MAX_HITS)
     hits = [Hit(page=page, score=score) for page, score in scored]
     if not hits:
         return ExploreResult(
@@ -241,4 +248,5 @@ def run_explore(conn: sqlite3.Connection, query: str, cfg: GraphConfig) -> Explo
         paths=result_paths,
         blast=result_blast,
         anchors=result_anchors,
+        remaining_titles=tuple(page.title for page in pages[MAX_HITS:]),
     )

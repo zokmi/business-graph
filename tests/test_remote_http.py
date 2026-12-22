@@ -64,8 +64,24 @@ def write_args(**kwargs):
 
 def node_hash(settings):
     return hashlib.sha256(
-        b"".join(p.read_bytes() for p in sorted((settings.workspace / "nodes").glob("*.md")))
+        b"".join(p.read_bytes() for p in sorted((settings.workspace / "nodes").rglob("*.md")))
     ).hexdigest()
+
+
+async def test_remote_module_roundtrip(settings):
+    app = create_remote_app(settings)
+    async with app.router.lifespan_context(app):
+        async with sdk(app, "test-writer") as (writer, _):
+            result = await writer.call_tool("business_write", write_args(module="sales/refunds"))
+            assert not result.is_error
+            assert (settings.workspace / "nodes/sales/refunds/Refund Policy.md").is_file()
+            before = node_hash(settings)
+            denied = await writer.call_tool("business_write", write_args(title="Other", module="../bad"))
+            assert denied.is_error
+            assert node_hash(settings) == before
+        async with sdk(app, "test-reader") as (reader, _):
+            result = await reader.call_tool("business_explore", {"query": "sales/refunds"})
+            assert "Refund Policy" in result.structured_content["result"]
 
 
 async def test_independent_sdk_clients_fixed_workspace_read_write(settings):

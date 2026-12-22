@@ -29,7 +29,7 @@ Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機�
 | 工具 | 用途 |
 |---|---|
 | `business_explore(query, project_path?)` | 唯一讀取入口。回傳命中節點全文與 `base_hash`、一跳鄰居、關係路徑、反向影響半徑、程式碼錨點位置，以及待辦。中英文皆可查。 |
-| `business_write(title, type, content, status, aliases?, code?, base_hash?, project_path?)` | 建立或整頁更新節點。更新既有節點須帶 `business_explore` 回傳的 `base_hash`；雜湊不符時拒絕覆寫。 |
+| `business_write(title, type, content, status, aliases?, code?, base_hash?, module?, project_path?)` | 新增時指定功能模組。整頁更新須帶 `business_explore` 回傳的 `base_hash`，雜湊不符時拒絕覆寫。 |
 | `business_lint(project_path?)` | 稽核過期、未確認、懸空、孤兒、反覆未命中、共現未連結、未解析程式碼錨點、無 code 的 rule 與未提交變更，並給出修正指引。 |
 
 若 `business_write` 已保存 Markdown、但索引同步或驗證失敗，回應會包含 `indexed: false`、新的 `base_hash`、`dangling: null` 與警告。內容已寫入；下次工具呼叫會重試同步，請勿拿舊 `base_hash` 重送。
@@ -46,12 +46,24 @@ Claude Code 會在啟動 server 時透過 `uvx` 取得套件並快取於本機�
 <repo>/
 └─ .bgraph/
    ├─ nodes/           # Markdown 節點，真相來源，應進 git
-   │  ├─ Customer Tier.md
-   │  └─ ...
+   │  ├─ sales/
+   │  │  ├─ refunds/Refund Policy.md
+   │  │  └─ payments/Payment Schedule.md
+   │  ├─ shared/customers/Customer Tier.md
+   │  └─ Legacy Rule.md  # 舊版平鋪節點
    ├─ bgraph.toml      # 選用設定檔
    ├─ index.db         # 衍生的 SQLite FTS5 索引，不進 git
    └─ workspace.lock   # 跨行程鎖檔，不進 git
 ```
+
+### 依功能模組管理節點
+
+依使用者進入功能的入口與主路由決定 `<入口>/<功能>`，例如 `sales/refunds`。跨入口共用規則放在 `shared/<功能>`。同一概念只維護一份 Markdown，其他模組用 `[[標題]]` 引用。全庫檔名須唯一，大小寫不同仍算重複。
+
+1. 先用 `business_explore(query="sales/refunds")` 查既有模組，或用業務關鍵字跨模組查詢。命中頁面會標示所屬模組。找不到該模組時回到一般全文搜尋。
+2. 新增時傳入 `module="sales/refunds"`。每段使用小寫英文字母或數字，詞間可用單一連字號。空庫及全平鋪的舊庫仍接受省略模組的呼叫。一旦有模組節點，新增就必須指定模組。
+3. 更新時省略 `module`，帶回原頁的 `base_hash`。工具沿用原位置，拒絕跨模組覆寫。
+4. 整理舊庫前先更新所有讀寫端並停止寫入。將原檔移至兩層模組目錄，保留檔名與內文。下次查詢會同步路徑。其他深度的 Markdown 會列入忽略清單。舊版服務會忽略模組目錄，請勿混用。
 
 將索引、SQLite sidecar 與鎖檔加到使用端 repo 的 `.gitignore`：
 

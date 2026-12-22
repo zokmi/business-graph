@@ -26,6 +26,16 @@ def 舊知識庫(tmp_path):
     return tmp_path
 
 
+def test_匯入不重複建立已經分組的節點(舊知識庫):
+    root = 舊知識庫 / ".bgraph/nodes"
+    existing = root / "sales/discounts/Discount Calculation.md"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"existing")
+    assert migrate_workspace(舊知識庫).skipped == ("Discount Calculation",)
+    assert existing.read_bytes() == b"existing"
+    assert not (root / existing.name).exists()
+
+
 def test_複製節點並保留欄位內文和關係(舊知識庫):
     source = 舊知識庫 / ".wiki" / "pages" / "Discount Calculation.md"
     original = source.read_bytes()

@@ -37,8 +37,8 @@ def _sync_notes(sync: SyncResult) -> list[str]:
     if sync.ignored:
         清單 = "、".join(sync.ignored)
         notes.append(
-            f"⚠ 下列檔案位於 nodes/ 的子目錄中而未進入索引：{清單}。"
-            "nodes/ 依設計為平鋪結構，請把檔案移到 nodes/ 第一層。"
+            f"⚠ 下列路徑未進入索引：{清單}。"
+            "請檢查 nodes/<portal>/<feature>/<slug>.md 的目錄格式與檔名唯一性。"
         )
     if sync.failed:
         清單 = "、".join(sync.failed)
@@ -51,6 +51,8 @@ def _sync_notes(sync: SyncResult) -> list[str]:
 def _metadata_lines(page: NodeRow, code: tuple[str, ...]) -> list[str]:
     """提供完整節點寫回時必須保留的欄位，避免省略即清空的資料遺失。"""
     metadata = {"type": page.node_type, "aliases": page.aliases, "code": code}
+    if page.module:
+        metadata["module"] = page.module
     return ["", "寫回時請保留以下中繼資料（除非本次要修改）：", "```json",
             json.dumps(metadata, ensure_ascii=False), "```", ""]
 
@@ -90,7 +92,8 @@ def _neighbor_lines(
             # hash，agent 就能拿著只讀過首段的認知覆寫整頁，那正是這個機制
             # 要防止的失敗。少一次 recall 往返，換來的是覆蓋掉沒看過的內容，
             # 這個交換不划算——因此簡要鄰居沒有 base_hash 是設計，不是漏寫。
-            lines.append(f"### {n.page.title}（{_relation_label(n.relation)}）")
+            module = f" · module: {n.page.module}" if n.page.module else ""
+            lines.append(f"### {n.page.title}（{_relation_label(n.relation)}）{module}")
             lines.append("")
             lines.append(lead_paragraph(n.page.body))
     return lines
@@ -170,6 +173,9 @@ def format_explore(
             )
             lines.extend(_metadata_lines(hit.page, result.anchors.get(hit.page.slug, ())))
             lines.append(hit.page.body)
+        if result.remaining_titles:
+            lines.extend(["", "## 同模組其餘節點（請以標題查詢全文）"])
+            lines.extend(f"- {title}" for title in result.remaining_titles)
         lines.extend(_neighbor_lines(
             result.neighbors_full, result.neighbors_brief, result.anchors,
         ))

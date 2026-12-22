@@ -49,6 +49,12 @@ class NodeRow:
     updated_at: str | None
     parse_error: str | None
 
+    @property
+    def module(self) -> str | None:
+        """從索引路徑取得入口與功能名稱，平鋪節點沒有模組。"""
+        parts = self.path.split("/")
+        return "/".join(parts[1:3]) if len(parts) == 4 and parts[0] == "nodes" else None
+
 
 def _row_to_node(row: sqlite3.Row) -> NodeRow:
     """把查詢結果列轉成 NodeRow。
@@ -307,6 +313,18 @@ def record_miss(conn: sqlite3.Connection, query_norm: str, now: datetime) -> int
         "SELECT count FROM misses WHERE query_norm = ?", (query_norm,)
     ).fetchone()
     return int(row["count"])
+
+
+def module_nodes(conn: sqlite3.Connection, module: str) -> list[NodeRow]:
+    """依完整模組路徑列出節點，固定按 slug 排序，不以路徑片段模糊比對。"""
+    if module.count("/") != 1:
+        return []
+    rows = conn.execute(
+        "SELECT * FROM nodes WHERE substr(path, 1, length(path) - length(slug) - 3) = ? "
+        "ORDER BY slug",
+        (f"nodes/{module}/",),
+    )
+    return [_row_to_node(row) for row in rows]
 
 
 def search_nodes(

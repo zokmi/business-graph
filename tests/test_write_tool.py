@@ -22,6 +22,37 @@ async def _write(mcp, graph, **args):
     return await call_tool(mcp, "business_write", {"project_path": str(graph), "type": "rule", **args})
 
 
+@pytest.mark.parametrize("directory", ["Sales/refunds", "sales/Refunds"])
+async def test_拒絕大小寫不一致的目錄(graph, directory):
+    root = graph / ".bgraph/nodes"
+    (root / directory).mkdir(parents=True)
+    with pytest.raises(ToolCallError, match="大小寫"):
+        await _write(create_server(), graph, title="New", status="confirmed",
+                     content="Body", module="sales/refunds")
+    assert not list(root.rglob("New.md"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 副檔名不分大小寫")
+async def test_模組查詢包含大寫副檔名(graph):
+    root = graph / ".bgraph/nodes/sales/refunds"
+    root.mkdir(parents=True)
+    (root / "Example.MD").write_text("Example content", encoding="utf-8")
+    assert "Example content" in await _recall(create_server(), graph, "sales/refunds")
+
+
+async def test_依模組建立查詢並原地更新(graph):
+    mcp = create_server()
+    args = dict(title="Refund Policy", status="confirmed")
+    result = await _write(mcp, graph, **args, module="sales/refunds", content="Before")
+    path = graph / ".bgraph/nodes/sales/refunds/Refund Policy.md"
+    assert path.is_file()
+    assert "Before" in await _recall(mcp, graph, "sales/refunds")
+    await _write(mcp, graph, **args, base_hash=result["base_hash"], content="After")
+    assert "After" in path.read_text(encoding="utf-8")
+    assert "sales/refunds" in await _recall(mcp, graph, "Refund Policy")
+    assert not (graph / ".bgraph/nodes/Refund Policy.md").exists()
+
+
 async def test_建立新頁後立刻查得到(graph):
     mcp = create_server()
 

@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from business_graph_mcp.db.queries import (
-    all_content_hashes,
     delete_node,
     resolve_edges,
     upsert_node,
 )
+from business_graph_mcp.module_paths import scan_nodes
 from business_graph_mcp.node import content_hash, parse_node
 from business_graph_mcp.workspace import Workspace
 
@@ -32,7 +32,7 @@ class SyncResult:
         failed: front matter 解析失敗或讀檔失敗的頁面 slug；
             這些頁仍會盡可能進入索引，只是失去中繼資料。
         ignored: 被略過而未進索引的檔案（相對於 nodes/ 的路徑）。
-            目前只有子目錄中的 .md——nodes/ 依設計為平鋪結構。
+            包含不符合入口／功能目錄規則的 .md。
     """
 
     added: int
@@ -57,31 +57,21 @@ def sync_index(conn: sqlite3.Connection, ws: Workspace, now: datetime) -> SyncRe
     with conn:
         # 只有來源確實不存在時才視為空集合；權限或其他讀取錯誤必須中止，
         # 不可把「無法列出檔案」誤判成全部刪除。
-        try:
-            entries = list(ws.nodes_dir.iterdir())
-        except FileNotFoundError:
-            entries = []
-
-        existing = all_content_hashes(conn)
-
-        ignored: list[str] = []
-        for path in sorted(ws.nodes_dir.rglob("*.md")):
-            if path.parent != ws.nodes_dir:
-                ignored.append(path.relative_to(ws.nodes_dir).as_posix())
-
-        on_disk = sorted(p for p in entries if p.match("*.md") and p.is_file())
-        disk_slugs = {p.stem for p in on_disk}
+        pages, ignored = scan_nodes(ws.nodes_dir)
+        existing = {
+            slug: (digest, location)
+            for slug, digest, location in conn.execute("SELECT slug, content_hash, path FROM nodes")
+        }
 
         removed = 0
-        for slug in sorted(set(existing) - disk_slugs):
+        for slug in sorted(set(existing) - pages.keys()):
             delete_node(conn, slug)
             removed += 1
 
         added = updated = unchanged = 0
         failed: list[str] = []
 
-        for path in on_disk:
-            slug = path.stem
+        for slug, path in sorted(pages.items()):
             try:
                 text = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError) as exc:
@@ -108,7 +98,7 @@ def sync_index(conn: sqlite3.Connection, ws: Workspace, now: datetime) -> SyncRe
                 continue
 
             digest = content_hash(text)
-            if existing.get(slug) == digest:
+            if existing.get(slug) == (digest, path.relative_to(ws.root).as_posix()):
                 unchanged += 1
                 continue
 

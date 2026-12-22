@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import yaml
 
 from business_graph_mcp.errors import GraphMigrationError
+from business_graph_mcp.module_paths import scan_nodes
 from business_graph_mcp.node import NodeMeta, parse_legacy_meta
 
 OLD_DIR_NAME = ".wiki"
@@ -95,13 +96,15 @@ def migrate_workspace(repo: Path) -> MigrationReport:
     new_root = repo / ".bgraph"
     new_nodes = new_root / "nodes"
     new_nodes.mkdir(parents=True, exist_ok=True)
+    pages, _ = scan_nodes(new_nodes)
+    existing = {name.casefold() for name in pages}
     moved: list[str] = []
     skipped: list[str] = []
     for path in sorted(old_pages.glob("*.md")):
         slug = path.stem
         target = new_nodes / path.name
         try:
-            if target.exists():
+            if slug.casefold() in existing or target.exists():
                 skipped.append(slug)
                 continue
             text = path.read_bytes().decode("utf-8")
@@ -115,6 +118,7 @@ def migrate_workspace(repo: Path) -> MigrationReport:
             skipped.append(slug)
             continue
         if copied:
+            existing.add(slug.casefold())
             moved.append(slug)
         else:
             skipped.append(slug)

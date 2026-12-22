@@ -17,6 +17,7 @@ from pathlib import Path
 from business_graph_mcp.db.queries import dangling_targets, get_node
 from business_graph_mcp.engine import Session
 from business_graph_mcp.errors import GraphConflictError, GraphError, GraphIndexError
+from business_graph_mcp.module_paths import write_path
 from business_graph_mcp.node import (
     VALID_NODE_TYPES,
     VALID_STATUSES,
@@ -95,6 +96,7 @@ def write_node(
     code: tuple[str, ...],
     base_hash: str | None,
     today: date,
+    module: str | None = None,
 ) -> WriteOutcome:
     """建立或更新一頁，並即時重建索引。
 
@@ -108,6 +110,7 @@ def write_node(
         code: 對應的程式碼符號名稱。
         base_hash: 更新既有頁時必填，須與現況相符；新頁不得提供。
         today: 寫入日期，戳進 front matter 的 updated 欄位。
+        module: 新頁可指定入口／功能，更新時沿用原位置。
 
     例外:
         GraphError: status 或節點型別不合法、內文關係錯誤、內容為空，
@@ -139,7 +142,7 @@ def write_node(
     if not slug:
         raise GraphError(f"標題 {title!r} 無法轉成合法檔名，請改用其他標題。")
 
-    path = session.ws.nodes_dir / f"{slug}.md"
+    path = write_path(session.ws.nodes_dir, slug, module)
     exists = path.is_file()
 
     if exists:
@@ -173,7 +176,7 @@ def write_node(
         ),
         content,
     )
-    session.ws.nodes_dir.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(path, text)
 
     # Markdown 已原子替換，後續任何索引或回應查詢失敗都必須保留新雜湊。

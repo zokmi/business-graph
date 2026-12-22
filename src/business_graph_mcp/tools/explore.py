@@ -20,6 +20,7 @@ from business_graph_mcp.formatting import format_explore
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 _QUERY_DESCRIPTION = (
+    "可輸入完整模組路徑（例如 sales/refunds）查詢該功能的節點。"
     "要查的業務問題或關鍵字。可用自然語言問句，也可用術語；"
     "中英文皆可，兩者都會比對到（頁面標題預設英文，別名放中文術語）。"
 )

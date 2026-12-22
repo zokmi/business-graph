@@ -78,6 +78,7 @@ def write_session(
     aliases: tuple[str, ...] = (),
     code: tuple[str, ...] = (),
     base_hash: str | None = None,
+    module: str | None = None,
 ) -> dict[str, object]:
     """寫入已開啟的知識庫，並組成與本機工具相同的回應。"""
     outcome = write_node(
@@ -90,6 +91,7 @@ def write_session(
         code=code,
         base_hash=base_hash,
         today=date.today(),
+        module=module,
     )
     response: dict[str, object] = {
         "slug": outcome.slug,
@@ -130,6 +132,12 @@ def register(mcp: Any) -> None:
         base_hash: Annotated[
             str | None, Field(description=_BASE_HASH_DESCRIPTION)
         ] = None,
+        module: Annotated[
+            str | None, Field(description=(
+                "新增時指定入口/功能，例如 sales/refunds。兩段均用小寫英文、數字與連字號。"
+                "更新省略，沿用原目錄。"
+            ))
+        ] = None,
         project_path: Annotated[
             str | None, Field(description=_PROJECT_PATH_DESCRIPTION)
         ] = None,
@@ -144,6 +152,7 @@ def register(mcp: Any) -> None:
             aliases: 別名清單。
             code: 對應的程式碼符號名稱清單。
             base_hash: 更新既有頁時的樂觀鎖值。
+            module: 新頁所屬的入口與功能。
             project_path: 專案中的任一路徑，用於定位 .bgraph/。
         """
         def _run() -> dict[str, object]:
@@ -157,6 +166,7 @@ def register(mcp: Any) -> None:
                     aliases=tuple(aliases or ()),
                     code=tuple(code or ()),
                     base_hash=base_hash,
+                    module=module,
                 )
 
         return await asyncio.to_thread(_run)

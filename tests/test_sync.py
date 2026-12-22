@@ -1,8 +1,10 @@
 """增量同步的測試。"""
 from __future__ import annotations
 
+import stat
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,8 +15,11 @@ from business_graph_mcp.db.queries import (
     open_index,
     resolved_edges,
 )
+from business_graph_mcp.engine import open_workspace_session
+from business_graph_mcp.errors import GraphError
 from business_graph_mcp.sync import sync_index
 from business_graph_mcp.workspace import Workspace
+from business_graph_mcp.writer import write_node
 
 現在 = datetime(2026, 8, 14, 10, 0, 0)
 
@@ -53,6 +58,83 @@ def 寫頁(
         encoding="utf-8",
     )
     return path
+
+
+def test_原頁移入模組時刷新路徑且同名衝突不改索引(ws, conn):
+    原檔 = 寫頁(ws, "Discount")
+    sync_index(conn, ws, 現在)
+    新檔 = ws.nodes_dir / "shop/cart/Discount.md"
+    新檔.parent.mkdir(parents=True)
+    原檔.rename(新檔)
+    assert sync_index(conn, ws, 現在).updated == 1
+    assert get_node(conn, "Discount").path == "nodes/shop/cart/Discount.md"
+    寫頁(ws, "Discount", "Different")
+    with pytest.raises(GraphError, match="重複"):
+        sync_index(conn, ws, 現在)
+    assert get_node(conn, "Discount").path == "nodes/shop/cart/Discount.md"
+
+
+def 寫入折扣(session, module, base_hash=None):
+    """用固定標題測試模組寫入與覆蓋。"""
+    return write_node(
+        session, title="Discount", node_type="rule", content="規則", status="confirmed",
+        code=(), aliases=(), today=現在.date(), base_hash=base_hash, module=module,
+    )
+
+
+def test_模組寫入後更新沿用原目錄(ws):
+    with open_workspace_session(ws) as session:
+        新頁 = 寫入折扣(session, "web-shop/cart2")
+        assert 新頁.indexed and 新頁.created
+        assert not 寫入折扣(session, None, 新頁.base_hash).created
+        with pytest.raises(GraphError):
+            寫入折扣(session, "shop/other", 新頁.base_hash)
+        assert list(ws.nodes_dir.rglob("*.md")) == [ws.nodes_dir / "web-shop/cart2/Discount.md"]
+
+
+@pytest.mark.parametrize("module", ["", "shop", "shop/a/b", "../cart", "/a/b", "a\\b", "CON/b", "a/con", "a/-b"])
+def test_模組路徑不合法時拒絕建立(ws, module):
+    with open_workspace_session(ws) as session, pytest.raises(GraphError):
+        寫入折扣(session, module)
+    assert not list(ws.nodes_dir.iterdir())
+
+
+def test_已有模組拒絕新增平鋪頁但可更新舊頁(ws):
+    with open_workspace_session(ws) as session:
+        舊頁 = 寫入折扣(session, None)
+        (ws.nodes_dir / "shop/cart").mkdir(parents=True)
+        寫頁(ws, "shop/cart/Other")
+        assert not 寫入折扣(session, None, 舊頁.base_hash).created
+        with pytest.raises(GraphError, match="必須指定 module"):
+            write_node(
+                session, title="Tax", node_type="rule", content="稅", status="confirmed",
+                code=(), aliases=(), today=現在.date(), base_hash=None,
+            )
+        assert not (ws.nodes_dir / "Tax.md").exists()
+
+
+@pytest.mark.parametrize("mode, attributes", [
+    (stat.S_IFLNK, 0),
+    (stat.S_IFDIR, stat.FILE_ATTRIBUTE_REPARSE_POINT),
+])
+def test_拒絕經過連結的模組讀寫(ws, monkeypatch, mode, attributes):
+    入口 = ws.nodes_dir / "shop"
+    入口.mkdir()
+    原方法 = Path.lstat
+
+    def 模擬連結(path):
+        """無需建立連結的系統權限即可驗證兩種連結屬性。"""
+        if path == 入口:
+            return SimpleNamespace(st_mode=mode, st_file_attributes=attributes)
+        return 原方法(path)
+
+    with open_workspace_session(ws) as session:
+        monkeypatch.setattr(Path, "lstat", 模擬連結)
+        with pytest.raises(GraphError, match="連結"):
+            sync_index(session.conn, ws, 現在)
+        with pytest.raises(GraphError, match="連結"):
+            寫入折扣(session, "shop/cart")
+        assert not (入口 / "cart").exists()
 
 
 def test_首次同步把全部頁面加進索引(ws, conn):
